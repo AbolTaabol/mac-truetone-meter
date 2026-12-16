@@ -111,11 +111,11 @@ core_foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framewo
 
 # CoreFoundation (IOKit returns Apple arrays and objects, not Python lists):
 
-# Count how many items are in an Apple array (like Python's len()):
+# Count how many items are in an Apple array:
 core_foundation.CFArrayGetCount.argtypes = [ctypes.c_void_p]
 core_foundation.CFArrayGetCount.restype = ctypes.c_long
 
-# Grab item #i from an Apple array (like Python's list[i]):
+# Grab item #i from an Apple array:
 core_foundation.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
 core_foundation.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
 
