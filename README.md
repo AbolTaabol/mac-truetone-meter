@@ -8,12 +8,12 @@ A small, zero-dependency Python script that reads the True Tone ambient light se
 - **`cct_K`** correlated color temperature in Kelvin (McCamy's formula)
 - **`raw0..raw3`** the 4 raw photodiode channels (handy for spotting saturation or gain jumps)
 
-The camera stays off and no camera permission is requested.
+It reads the ambient light sensor directly and never touches the camera.
 
 ## Requirements
 
 - A MacBook with True Tone (MacBook Pro 2018+ or MacBook Air 2019+) with the lid open
-- macOS + Python 3 (standard library only — no `pip install`, no Xcode)
+- macOS + Python 3
 
 ## Usage
 
