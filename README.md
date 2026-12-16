@@ -38,10 +38,10 @@ Press `Ctrl+C` to stop.
 
 ## Notes
 
-- macOS has no public API for the True Tone sensor, so this calls IOKit's private HID event functions (`IOHIDServiceClientCopyEvent`, `kIOHIDEventTypeAmbientLightSensor = 12`) via Python's `ctypes`.
 - The sensor sits in the top bezel right next to the FaceTime camera.
-- It is factory-calibrated for broadband ambient light (daylight, bulbs, white LEDs). On narrowband RGB LEDs, expect a small systematic chromaticity offset compared to a spectrometer — worth sanity-checking against a known D65 display (True Tone & Night Shift off) first.
 - Because the sensor uses interference filters, keep your light source centered in front of the bezel rather than at a steep angle.
+- macOS has no public API for the True Tone sensor, so this calls IOKit's private HID event functions (`IOHIDServiceClientCopyEvent`, `kIOHIDEventTypeAmbientLightSensor = 12`) via Python's `ctypes`.
+- It is factory-calibrated for broadband ambient light (daylight, bulbs, white LEDs). On narrowband RGB LEDs, expect a small systematic chromaticity offset compared to a spectrometer — worth sanity-checking against a known D65 display (True Tone & Night Shift off) first.
 
 ## Credit
 
