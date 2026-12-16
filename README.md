@@ -34,6 +34,12 @@ Because it prints plain CSV with a header row, you can log straight to a file:
 python3 truetone_meter.py > readings.csv
 ```
 
+Or view the live readings and save them at the same time:
+
+```bash
+python3 truetone_meter.py | tee readings.csv
+```
+
 Press `Ctrl+C` to stop.
 
 ## Notes
