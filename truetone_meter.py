@@ -27,7 +27,7 @@ ALS_EVENT_TYPE = 12
 
 
 def main():
-    # Initialize the light sensor:
+    # Initialize the light sensor (keep client & services referenced so macOS doesn't free them):
     client, services, light_sensor = find_light_sensor()
     if not light_sensor:
         print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).")
@@ -39,10 +39,11 @@ def main():
     # Read and print values until Ctrl+C:
     try:
         while True:
-            # Grab the latest ambient light event from the sensor:
+            # Grab the latest ambient light event (args: sensor, event type, options, flags):
             event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
             if event:
-                # Read illuminance (lux), the 4 raw photodiode channels, and calibrated CIE X, Y, Z:
+                # Read lux (0), 4 raw photodiode channels (1-4), and calibrated CIE X, Y, Z (7-9).
+                # (Fields 5-6 are internal sensor metadata and color-space ID.)
                 lux = read_field(event, 0)
                 raw0 = read_field(event, 1)
                 raw1 = read_field(event, 2)
@@ -84,8 +85,10 @@ def main():
 # --- Color math ---
 
 def calculate_cct(x, y):
-    """Calculate correlated color temperature (Kelvin) using McCamy's formula."""
-    # McCamy's formula only makes sense for near-white light (not pure red/green/blue LEDs):
+    """Calculate correlated color temperature (Kelvin) using McCamy's formula.
+    Note: CCT is only meaningful for near-white light, not saturated colors.
+    """
+    # Guard against dividing by zero or going below McCamy's epicenter (0.3320, 0.1858):
     if y <= 0.1858:
         return 0.0
     n = (x - 0.3320) / (0.1858 - y)
@@ -101,8 +104,12 @@ def calculate_cct(x, y):
 iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
 core_foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 
-# Python's ctypes assumes C functions return 32-bit ints by default.
-# Declare the real argument and return types so 64-bit macOS pointers stay intact:
+# macOS's sensor drivers are written in C, and compiled libraries don't tell Python
+# what types each function expects or returns. Without declaring argtypes and restype
+# here, ctypes assumes 32-bit ints, which breaks 64-bit macOS object handles (c_void_p)
+# and decimal values (c_double). None means the function returns nothing.
+
+# CoreFoundation (IOKit returns Apple arrays and objects, not Python lists):
 core_foundation.CFArrayGetCount.argtypes = [ctypes.c_void_p]
 core_foundation.CFArrayGetCount.restype = ctypes.c_long
 
@@ -112,12 +119,14 @@ core_foundation.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
 core_foundation.CFRelease.argtypes = [ctypes.c_void_p]
 core_foundation.CFRelease.restype = None
 
+# IOKit (talking to HID sensors):
 iokit.IOHIDEventSystemClientCreate.argtypes = [ctypes.c_void_p]
 iokit.IOHIDEventSystemClientCreate.restype = ctypes.c_void_p
 
 iokit.IOHIDEventSystemClientCopyServices.argtypes = [ctypes.c_void_p]
 iokit.IOHIDEventSystemClientCopyServices.restype = ctypes.c_void_p
 
+# Takes (service, event_type, options, flags):
 iokit.IOHIDServiceClientCopyEvent.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32, ctypes.c_int64]
 iokit.IOHIDServiceClientCopyEvent.restype = ctypes.c_void_p
 
