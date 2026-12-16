@@ -110,26 +110,34 @@ core_foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framewo
 # and decimal values (c_double). None means the function returns nothing.
 
 # CoreFoundation (IOKit returns Apple arrays and objects, not Python lists):
+
+# Count how many items are in an Apple array (like Python's len()):
 core_foundation.CFArrayGetCount.argtypes = [ctypes.c_void_p]
 core_foundation.CFArrayGetCount.restype = ctypes.c_long
 
+# Grab item #i from an Apple array (like Python's list[i]):
 core_foundation.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
 core_foundation.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
 
+# Free a macOS object when we're done with it:
 core_foundation.CFRelease.argtypes = [ctypes.c_void_p]
 core_foundation.CFRelease.restype = None
 
 # IOKit (talking to HID sensors):
+
+# Open a connection to macOS's HID sensor system:
 iokit.IOHIDEventSystemClientCreate.argtypes = [ctypes.c_void_p]
 iokit.IOHIDEventSystemClientCreate.restype = ctypes.c_void_p
 
+# Get an Apple array of every HID device on the Mac:
 iokit.IOHIDEventSystemClientCopyServices.argtypes = [ctypes.c_void_p]
 iokit.IOHIDEventSystemClientCopyServices.restype = ctypes.c_void_p
 
-# Takes (service, event_type, options, flags):
+# Ask a device for its latest event (takes: service, event_type, options, flags):
 iokit.IOHIDServiceClientCopyEvent.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32, ctypes.c_int64]
 iokit.IOHIDServiceClientCopyEvent.restype = ctypes.c_void_p
 
+# Read one decimal value (lux, X, Y, Z, or raw channel) from an event:
 iokit.IOHIDEventGetFloatValue.argtypes = [ctypes.c_void_p, ctypes.c_int32]
 iokit.IOHIDEventGetFloatValue.restype = ctypes.c_double
 
