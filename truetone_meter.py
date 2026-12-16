@@ -5,13 +5,14 @@ Reads the ambient light sensor next to the MacBook's camera and prints
 lux, CIE X/Y/Z, chromaticity (x, y), correlated color temperature (Kelvin),
 and the four raw sensor channels as CSV lines.
 
-The camera stays off and no camera permission is needed.
+It reads the ambient light sensor directly and never touches the camera.
 Requires a MacBook with True Tone (Pro 2018+ or Air 2019+), lid open,
-and Python 3 (standard library only — nothing to install).
+and Python 3.
 
 Usage:
   python3 truetone_meter.py
   python3 truetone_meter.py > readings.csv
+  python3 truetone_meter.py | tee readings.csv
 """
 
 import ctypes
@@ -23,6 +24,78 @@ READ_INTERVAL = 0.5
 
 # Private IOKit event type for the ambient light sensor (ALS):
 ALS_EVENT_TYPE = 12
+
+
+def main():
+    # Initialize the light sensor:
+    client, services, light_sensor = find_light_sensor()
+    if not light_sensor:
+        print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).")
+        sys.exit(1)
+
+    # Print CSV header row:
+    print("lux, X, Y, Z, x, y, cct_K, raw0, raw1, raw2, raw3", flush=True)
+
+    # Read and print values until Ctrl+C:
+    try:
+        while True:
+            # Grab the latest ambient light event from the sensor:
+            event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
+            if event:
+                # Read illuminance (lux), the 4 raw photodiode channels, and calibrated CIE X, Y, Z:
+                lux = read_field(event, 0)
+                raw0 = read_field(event, 1)
+                raw1 = read_field(event, 2)
+                raw2 = read_field(event, 3)
+                raw3 = read_field(event, 4)
+                X = read_field(event, 7)
+                Y = read_field(event, 8)
+                Z = read_field(event, 9)
+
+                # CopyEvent allocates a new object each time, so free it to avoid leaking memory:
+                core_foundation.CFRelease(event)
+
+                # Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
+                total = X + Y + Z
+                if total > 0:
+                    x = X / total
+                    y = Y / total
+                    cct = calculate_cct(x, y)
+                else:
+                    x = 0.0
+                    y = 0.0
+                    cct = 0.0
+
+                # Print one CSV line:
+                print(
+                    f"{lux:.1f}, {X:.2f}, {Y:.2f}, {Z:.2f}, "
+                    f"{x:.4f}, {y:.4f}, {cct:.0f}, "
+                    f"{raw0:.0f}, {raw1:.0f}, {raw2:.0f}, {raw3:.0f}",
+                    flush=True,
+                )
+
+            # Wait before the next reading:
+            time.sleep(READ_INTERVAL)
+
+    except KeyboardInterrupt:
+        pass
+
+
+# --- Color math ---
+
+def calculate_cct(x, y):
+    """Calculate correlated color temperature (Kelvin) using McCamy's formula."""
+    # McCamy's formula only makes sense for near-white light (not pure red/green/blue LEDs):
+    if y <= 0.1858:
+        return 0.0
+    n = (x - 0.3320) / (0.1858 - y)
+    cct = (449.0 * n**3) + (3525.0 * n**2) + (6823.3 * n) + 5520.33
+    if cct < 1000 or cct > 25000:
+        return 0.0
+    return cct
+
+
+# --- macOS IOKit sensor plumbing ---
 
 # Load the macOS system frameworks needed to talk to HID sensors:
 iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
@@ -84,67 +157,5 @@ def read_field(event, field_index):
     return iokit.IOHIDEventGetFloatValue(event, field_id)
 
 
-def calculate_cct(x, y):
-    """Calculate correlated color temperature (Kelvin) using McCamy's formula."""
-    # McCamy's formula only makes sense for near-white light (not pure red/green/blue LEDs):
-    if y <= 0.1858:
-        return 0.0
-    n = (x - 0.3320) / (0.1858 - y)
-    cct = (449.0 * n**3) + (3525.0 * n**2) + (6823.3 * n) + 5520.33
-    if cct < 1000 or cct > 25000:
-        return 0.0
-    return cct
-
-
-# Initialize the light sensor:
-client, services, light_sensor = find_light_sensor()
-if not light_sensor:
-    print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).")
-    sys.exit(1)
-
-# Print CSV header row:
-print("lux, X, Y, Z, x, y, cct_K, raw0, raw1, raw2, raw3", flush=True)
-
-# Read and print values until Ctrl+C:
-try:
-    while True:
-        # Grab the latest ambient light event from the sensor:
-        event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
-        if event:
-            # Read illuminance (lux), the 4 raw photodiode channels, and calibrated CIE X, Y, Z:
-            lux = read_field(event, 0)
-            raw0 = read_field(event, 1)
-            raw1 = read_field(event, 2)
-            raw2 = read_field(event, 3)
-            raw3 = read_field(event, 4)
-            X = read_field(event, 7)
-            Y = read_field(event, 8)
-            Z = read_field(event, 9)
-
-            # CopyEvent allocates a new object each time, so free it to avoid leaking memory:
-            core_foundation.CFRelease(event)
-
-            # Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
-            total = X + Y + Z
-            if total > 0:
-                x = X / total
-                y = Y / total
-                cct = calculate_cct(x, y)
-            else:
-                x = 0.0
-                y = 0.0
-                cct = 0.0
-
-            # Print one CSV line:
-            print(
-                f"{lux:.1f}, {X:.2f}, {Y:.2f}, {Z:.2f}, "
-                f"{x:.4f}, {y:.4f}, {cct:.0f}, "
-                f"{raw0:.0f}, {raw1:.0f}, {raw2:.0f}, {raw3:.0f}",
-                flush=True,
-            )
-
-        # Wait before the next reading:
-        time.sleep(READ_INTERVAL)
-
-except KeyboardInterrupt:
-    pass
+if __name__ == "__main__":
+    main()
