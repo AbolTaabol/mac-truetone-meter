@@ -109,13 +109,13 @@ core_foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framewo
 # here, ctypes assumes 32-bit ints, which breaks 64-bit macOS object handles (c_void_p)
 # and decimal values (c_double). None means the function returns nothing.
 
-# CoreFoundation (IOKit returns Apple arrays and objects, not Python lists):
+# CoreFoundation (working with Apple arrays and objects):
 
 # Count how many items are in an Apple array:
 core_foundation.CFArrayGetCount.argtypes = [ctypes.c_void_p]
 core_foundation.CFArrayGetCount.restype = ctypes.c_long
 
-# Grab item #i from an Apple array:
+# Grab one item from an Apple array by index:
 core_foundation.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
 core_foundation.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
 
