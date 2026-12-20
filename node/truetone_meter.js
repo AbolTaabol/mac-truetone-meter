@@ -8,23 +8,21 @@
  * It reads the ambient light sensor directly and never touches the camera.
  * Requires a MacBook with True Tone (Pro 2018+ or Air 2019+), lid open,
  * and Node.js:
- *   - Node 20/22/24 (default, USE_BUILTIN_FFI = false): run `npm install` once
- *   - Node 26.9+ (set USE_BUILTIN_FFI = true): no `npm install` needed
+ *   - Node 26.9+ (default, USE_BUILTIN_FFI = true): zero dependencies, no `npm install` needed
+ *   - Older Node (20/22/24): set USE_BUILTIN_FFI = false and run `npm install` once
  *
  * Usage:
- *   cd node
- *   npm install
- *   node truetone_meter.js
- *   node truetone_meter.js > readings.csv
- *   node truetone_meter.js | tee readings.csv
+ *   node node/truetone_meter.js
+ *   node node/truetone_meter.js > readings.csv
+ *   node node/truetone_meter.js | tee readings.csv
  */
 
 // Pause between readings, in milliseconds:
 const READ_INTERVAL_MS = 500;
 
-// Set to true for Node.js 26.9+ (built-in node:ffi, no npm install needed),
+// Set to true for Node.js 26.9+ (default: built-in node:ffi, no npm install needed),
 // or false for older Node.js (uses the koffi package after `npm install`):
-const USE_BUILTIN_FFI = false;
+const USE_BUILTIN_FFI = true;
 
 // Private IOKit event type for the ambient light sensor (ALS):
 const ALS_EVENT_TYPE = 12;
