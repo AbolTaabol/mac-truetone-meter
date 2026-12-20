@@ -1,0 +1,12 @@
+{
+  "name": "mac-truetone-meter-node",
+  "version": "1.0.0",
+  "description": "Read the MacBook True Tone ambient light sensor as CSV from Node.js",
+  "main": "truetone_meter.js",
+  "scripts": {
+    "start": "node truetone_meter.js"
+  },
+  "dependencies": {
+    "koffi": "^2.16.0"
+  }
+}

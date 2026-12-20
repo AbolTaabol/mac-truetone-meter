@@ -1,6 +1,6 @@
 # mac-truetone-meter
 
-A small, zero-dependency Python script that reads the True Tone ambient light sensor next to your MacBook's camera and prints live light and color readings as CSV:
+Small Python and Node.js scripts that read the True Tone ambient light sensor next to your MacBook's camera and print live light and color readings as CSV:
 
 - **lux** (ambient illuminance)
 - **CIE `X, Y, Z`** (factory-calibrated through the MacBook's cover glass)
@@ -8,37 +8,56 @@ A small, zero-dependency Python script that reads the True Tone ambient light se
 - **`cct_K`** correlated color temperature in Kelvin (McCamy's formula)
 - **`raw0..raw3`** the 4 raw photodiode channels (handy for spotting saturation or gain jumps)
 
-It reads the ambient light sensor directly and never touches the camera.
+Both versions read the ambient light sensor directly and never touch the camera.
+
+## Folder layout
+
+- [`python/truetone_meter.py`](python/truetone_meter.py) — zero-dependency Python 3 version (uses built-in `ctypes`)
+- [`node/truetone_meter.js`](node/truetone_meter.js) — Node.js version (uses [`koffi`](https://koffi.dev/) to call the same macOS frameworks)
 
 ## Requirements
 
 - A MacBook with True Tone (MacBook Pro 2018+ or MacBook Air 2019+) with the lid open
-- macOS + Python 3
+- macOS
+- **Python version:** Python 3 (no packages needed)
+- **Node.js version:** Node.js + `npm install` (installs `koffi`, prebuilt binary, no compiling)
 
 ## Usage
 
+### Python
+
 ```bash
-python3 truetone_meter.py
+python3 python/truetone_meter.py
 ```
 
-Example output:
+### Node.js
+
+```bash
+cd node
+npm install
+node truetone_meter.js
+```
+
+### Example output
 
 ```text
 lux, X, Y, Z, x, y, cct_K, raw0, raw1, raw2, raw3
 21.0, 23.68, 21.23, 6.77, 0.4581, 0.4109, 2724, 58, 44, 15, 117
 ```
 
-Because it prints plain CSV with a header row, you can log straight to a file:
+Because both print plain CSV with a header row, you can log straight to a file:
 
 ```bash
-python3 truetone_meter.py > readings.csv
+python3 python/truetone_meter.py > readings.csv
 ```
 
 Or view the live readings and save them at the same time:
 
 ```bash
-python3 truetone_meter.py | tee readings.csv
+python3 python/truetone_meter.py | tee readings.csv
 ```
+
+(The same `> readings.csv` and `| tee readings.csv` commands work with `node node/truetone_meter.js`.)
 
 Press `Ctrl+C` to stop.
 
@@ -46,7 +65,7 @@ Press `Ctrl+C` to stop.
 
 - The sensor sits in the top bezel right next to the FaceTime camera.
 - Because the sensor uses interference filters, keep your light source centered in front of the bezel rather than at a steep angle.
-- macOS has no public API for the True Tone sensor, so this calls IOKit's private HID event functions (`IOHIDServiceClientCopyEvent`, `kIOHIDEventTypeAmbientLightSensor = 12`) via Python's `ctypes`.
+- macOS has no public API for the True Tone sensor, so these scripts call IOKit's private HID event functions (`IOHIDServiceClientCopyEvent`, `kIOHIDEventTypeAmbientLightSensor = 12`) directly.
 - It is factory-calibrated for broadband ambient light (daylight, bulbs, white LEDs). On narrowband RGB LEDs, expect a small systematic chromaticity offset compared to a spectrometer — worth sanity-checking against a known D65 display (True Tone & Night Shift off) first.
 
 ## Credit
