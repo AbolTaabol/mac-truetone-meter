@@ -34,7 +34,7 @@ function main() {
   // 'lightSensor' is a reference that lives inside the 'services' list:
   const { client, services, lightSensor } = findLightSensor();
   if (!lightSensor) {
-    console.log("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).");
+    console.error("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).");
     process.exit(1);
   }
 

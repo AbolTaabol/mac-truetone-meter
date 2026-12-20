@@ -31,7 +31,7 @@ def main():
     # 'light_sensor' is a reference that lives inside the 'services' list:
     client, services, light_sensor = find_light_sensor()
     if not light_sensor:
-        print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).")
+        print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).", file=sys.stderr)
         sys.exit(1)
 
     # Print CSV header row:
