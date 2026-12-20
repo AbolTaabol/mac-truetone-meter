@@ -10,9 +10,9 @@ Requires a MacBook with True Tone (Pro 2018+ or Air 2019+), lid open,
 and Python 3.
 
 Usage:
-  python3 truetone_meter.py
-  python3 truetone_meter.py > readings.csv
-  python3 truetone_meter.py | tee readings.csv
+  python3 python/truetone_meter.py
+  python3 python/truetone_meter.py > readings.csv
+  python3 python/truetone_meter.py | tee readings.csv
 """
 
 import ctypes
@@ -39,47 +39,40 @@ def main():
     # Read and print values until Ctrl+C:
     try:
         while True:
-            # Grab the latest ambient light event (args: sensor, event type, options, flags):
-            event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
-            if event:
-                # Read lux (0), 4 raw photodiode channels (1-4), and calibrated CIE X, Y, Z (7-9).
-                # (Fields 5-6 are internal sensor metadata and color-space ID.)
-                lux = read_field(event, 0)
-                raw0 = read_field(event, 1)
-                raw1 = read_field(event, 2)
-                raw2 = read_field(event, 3)
-                raw3 = read_field(event, 4)
-                X = read_field(event, 7)
-                Y = read_field(event, 8)
-                Z = read_field(event, 9)
-
-                # CopyEvent allocates a new object each time, so free it to avoid leaking memory:
-                core_foundation.CFRelease(event)
-
-                # Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
-                total = X + Y + Z
-                if total > 0:
-                    x = X / total
-                    y = Y / total
-                    cct = calculate_cct(x, y)
-                else:
-                    x = 0.0
-                    y = 0.0
-                    cct = 0.0
-
-                # Print one CSV line:
-                print(
-                    f"{lux:.1f}, {X:.2f}, {Y:.2f}, {Z:.2f}, "
-                    f"{x:.4f}, {y:.4f}, {cct:.0f}, "
-                    f"{raw0:.0f}, {raw1:.0f}, {raw2:.0f}, {raw3:.0f}",
-                    flush=True,
-                )
-
-            # Wait before the next reading:
+            print_reading(light_sensor)
             time.sleep(READ_INTERVAL)
-
     except KeyboardInterrupt:
         pass
+    finally:
+        close_light_sensor(client, services)
+
+
+def print_reading(light_sensor):
+    """Read one sample from the sensor and print it as a CSV line."""
+    reading = read_sensor(light_sensor)
+    if not reading:
+        return
+
+    lux, X, Y, Z, raw0, raw1, raw2, raw3 = reading
+
+    # Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
+    total = X + Y + Z
+    if total > 0:
+        x = X / total
+        y = Y / total
+        cct = calculate_cct(x, y)
+    else:
+        x = 0.0
+        y = 0.0
+        cct = 0.0
+
+    # Print one CSV line:
+    print(
+        f"{lux:.1f}, {X:.2f}, {Y:.2f}, {Z:.2f}, "
+        f"{x:.4f}, {y:.4f}, {cct:.0f}, "
+        f"{raw0:.0f}, {raw1:.0f}, {raw2:.0f}, {raw3:.0f}",
+        flush=True,
+    )
 
 
 # --- Color math ---
@@ -152,6 +145,7 @@ def find_light_sensor():
     # List every HID service on the Mac (keyboard, trackpad, sensors, etc.):
     services = iokit.IOHIDEventSystemClientCopyServices(client)
     if not services:
+        core_foundation.CFRelease(client)
         return None, None, None
 
     # Ask each service for an ambient light event; the first one that replies is our sensor:
@@ -164,7 +158,40 @@ def find_light_sensor():
             # Return client and services too so macOS keeps them alive while we read the sensor:
             return client, services, service
 
+    close_light_sensor(client, services)
     return None, None, None
+
+
+def read_sensor(light_sensor):
+    """Grab the latest light event and return (lux, X, Y, Z, raw0, raw1, raw2, raw3)."""
+    # Grab the latest ambient light event (args: sensor, event type, options, flags):
+    event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
+    if not event:
+        return None
+
+    # Read lux (0), 4 raw photodiode channels (1-4), and calibrated CIE X, Y, Z (7-9).
+    # (Fields 5-6 are internal sensor metadata and color-space ID.)
+    lux = read_field(event, 0)
+    raw0 = read_field(event, 1)
+    raw1 = read_field(event, 2)
+    raw2 = read_field(event, 3)
+    raw3 = read_field(event, 4)
+    X = read_field(event, 7)
+    Y = read_field(event, 8)
+    Z = read_field(event, 9)
+
+    # CopyEvent allocates a new object each time, so free it to avoid leaking memory:
+    core_foundation.CFRelease(event)
+
+    return lux, X, Y, Z, raw0, raw1, raw2, raw3
+
+
+def close_light_sensor(client, services):
+    """Free the macOS HID client and service list when we're done."""
+    if services:
+        core_foundation.CFRelease(services)
+    if client:
+        core_foundation.CFRelease(client)
 
 
 def read_field(event, field_index):

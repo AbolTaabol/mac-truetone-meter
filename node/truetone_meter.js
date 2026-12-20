@@ -10,14 +10,15 @@
  * Node.js, and the koffi package (npm install).
  *
  * Usage:
+ *   cd node
  *   npm install
  *   node truetone_meter.js
  *   node truetone_meter.js > readings.csv
  *   node truetone_meter.js | tee readings.csv
  */
 
-// Node.js has no built-in C/FFI library like Python's ctypes, so we use koffi
-// to call macOS's IOKit and CoreFoundation system frameworks directly:
+// Node.js LTS doesn't include a built-in C/FFI library like Python's ctypes,
+// so we use koffi to call macOS's IOKit and CoreFoundation frameworks directly:
 const koffi = require("koffi");
 
 // Pause between readings, in milliseconds:
@@ -38,57 +39,45 @@ function main() {
   // Print CSV header row:
   console.log("lux, X, Y, Z, x, y, cct_K, raw0, raw1, raw2, raw3");
 
-  function readAndPrint() {
-    // Grab the latest ambient light event (args: sensor, event type, options, flags):
-    const event = IOHIDServiceClientCopyEvent(lightSensor, ALS_EVENT_TYPE, 0, 0);
-    if (!event) {
-      return;
-    }
-
-    // Read lux (0), 4 raw photodiode channels (1-4), and calibrated CIE X, Y, Z (7-9).
-    // (Fields 5-6 are internal sensor metadata and color-space ID.)
-    const lux = readField(event, 0);
-    const raw0 = readField(event, 1);
-    const raw1 = readField(event, 2);
-    const raw2 = readField(event, 3);
-    const raw3 = readField(event, 4);
-    const X = readField(event, 7);
-    const Y = readField(event, 8);
-    const Z = readField(event, 9);
-
-    // CopyEvent allocates a new object each time, so free it to avoid leaking memory:
-    CFRelease(event);
-
-    // Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
-    const total = X + Y + Z;
-    let x = 0.0;
-    let y = 0.0;
-    let cct = 0.0;
-    if (total > 0) {
-      x = X / total;
-      y = Y / total;
-      cct = calculateCct(x, y);
-    }
-
-    // Print one CSV line:
-    console.log(
-      `${lux.toFixed(1)}, ${X.toFixed(2)}, ${Y.toFixed(2)}, ${Z.toFixed(2)}, ` +
-      `${x.toFixed(4)}, ${y.toFixed(4)}, ${cct.toFixed(0)}, ` +
-      `${raw0.toFixed(0)}, ${raw1.toFixed(0)}, ${raw2.toFixed(0)}, ${raw3.toFixed(0)}`
-    );
-  }
-
   // Take the first reading immediately, then repeat until Ctrl+C:
-  readAndPrint();
-  const timer = setInterval(readAndPrint, READ_INTERVAL_MS);
+  printReading(lightSensor);
+  const timer = setInterval(() => printReading(lightSensor), READ_INTERVAL_MS);
 
   // Clean up on Ctrl+C (and keep client & services alive until exit):
   process.on("SIGINT", () => {
     clearInterval(timer);
-    CFRelease(services);
-    CFRelease(client);
+    closeLightSensor(client, services);
     process.exit(0);
   });
+}
+
+
+function printReading(lightSensor) {
+  // Read one sample from the sensor and print it as a CSV line:
+  const reading = readSensor(lightSensor);
+  if (!reading) {
+    return;
+  }
+
+  const { lux, X, Y, Z, raw0, raw1, raw2, raw3 } = reading;
+
+  // Calculate CIE 1931 chromaticity coordinates (x, y) and color temperature (Kelvin):
+  const total = X + Y + Z;
+  let x = 0.0;
+  let y = 0.0;
+  let cct = 0.0;
+  if (total > 0) {
+    x = X / total;
+    y = Y / total;
+    cct = calculateCct(x, y);
+  }
+
+  // Print one CSV line:
+  console.log(
+    `${lux.toFixed(1)}, ${X.toFixed(2)}, ${Y.toFixed(2)}, ${Z.toFixed(2)}, ` +
+    `${x.toFixed(4)}, ${y.toFixed(4)}, ${cct.toFixed(0)}, ` +
+    `${raw0.toFixed(0)}, ${raw1.toFixed(0)}, ${raw2.toFixed(0)}, ${raw3.toFixed(0)}`
+  );
 }
 
 
@@ -177,9 +166,44 @@ function findLightSensor() {
     }
   }
 
-  CFRelease(services);
-  CFRelease(client);
+  closeLightSensor(client, services);
   return { client: null, services: null, lightSensor: null };
+}
+
+
+function readSensor(lightSensor) {
+  // Grab the latest ambient light event (args: sensor, event type, options, flags):
+  const event = IOHIDServiceClientCopyEvent(lightSensor, ALS_EVENT_TYPE, 0, 0);
+  if (!event) {
+    return null;
+  }
+
+  // Read lux (0), 4 raw photodiode channels (1-4), and calibrated CIE X, Y, Z (7-9).
+  // (Fields 5-6 are internal sensor metadata and color-space ID.)
+  const lux = readField(event, 0);
+  const raw0 = readField(event, 1);
+  const raw1 = readField(event, 2);
+  const raw2 = readField(event, 3);
+  const raw3 = readField(event, 4);
+  const X = readField(event, 7);
+  const Y = readField(event, 8);
+  const Z = readField(event, 9);
+
+  // CopyEvent allocates a new object each time, so free it to avoid leaking memory:
+  CFRelease(event);
+
+  return { lux, X, Y, Z, raw0, raw1, raw2, raw3 };
+}
+
+
+function closeLightSensor(client, services) {
+  // Free the macOS HID client and service list when we're done:
+  if (services) {
+    CFRelease(services);
+  }
+  if (client) {
+    CFRelease(client);
+  }
 }
 
 
