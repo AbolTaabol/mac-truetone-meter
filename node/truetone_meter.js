@@ -7,7 +7,9 @@
  *
  * It reads the ambient light sensor directly and never touches the camera.
  * Requires a MacBook with True Tone (Pro 2018+ or Air 2019+), lid open,
- * Node.js, and the koffi package (npm install).
+ * and Node.js:
+ *   - Node 20/22/24 (default, USE_BUILTIN_FFI = false): run `npm install` once
+ *   - Node 26.9+ (set USE_BUILTIN_FFI = true): no `npm install` needed
  *
  * Usage:
  *   cd node
@@ -17,12 +19,12 @@
  *   node truetone_meter.js | tee readings.csv
  */
 
-// Node.js LTS doesn't include a built-in C/FFI library like Python's ctypes,
-// so we use koffi to call macOS's IOKit and CoreFoundation frameworks directly:
-const koffi = require("koffi");
-
 // Pause between readings, in milliseconds:
 const READ_INTERVAL_MS = 500;
+
+// Set to true for Node.js 26.9+ (built-in node:ffi, no npm install needed),
+// or false for older Node.js (uses the koffi package after `npm install`):
+const USE_BUILTIN_FFI = false;
 
 // Private IOKit event type for the ambient light sensor (ALS):
 const ALS_EVENT_TYPE = 12;
@@ -102,40 +104,80 @@ function calculateCct(x, y) {
 
 // --- macOS IOKit sensor plumbing ---
 
-// Load the macOS system frameworks needed to talk to HID sensors:
-const iokit = koffi.load("/System/Library/Frameworks/IOKit.framework/IOKit");
-const coreFoundation = koffi.load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+// Paths to the macOS system frameworks needed to talk to HID sensors:
+const CORE_FOUNDATION_PATH = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+const IOKIT_PATH = "/System/Library/Frameworks/IOKit.framework/IOKit";
 
 // macOS's sensor drivers are written in C, and compiled libraries don't tell Node.js
-// what types each function expects or returns. Declaring each C signature here lets
-// koffi pass 64-bit macOS object handles (void *) and decimals (double) correctly.
+// what types each function expects or returns. Declaring each C signature lets Node.js
+// pass 64-bit macOS object handles (pointers) and decimals (doubles) correctly.
+const {
+  CFArrayGetCount,
+  CFArrayGetValueAtIndex,
+  CFRelease,
+  IOHIDEventSystemClientCreate,
+  IOHIDEventSystemClientCopyServices,
+  IOHIDServiceClientCopyEvent,
+  IOHIDEventGetFloatValue,
+} = loadFrameworks();
 
-// CoreFoundation (working with Apple arrays and objects):
 
-// Count how many items are in an Apple array:
-const CFArrayGetCount = coreFoundation.func("long CFArrayGetCount(void *theArray)");
+function loadFrameworks() {
+  if (USE_BUILTIN_FFI) {
+    return loadWithBuiltinFfi();
+  } else {
+    return loadWithKoffi();
+  }
+}
 
-// Grab one item from an Apple array by index:
-const CFArrayGetValueAtIndex = coreFoundation.func("void *CFArrayGetValueAtIndex(void *theArray, long idx)");
 
-// Free a macOS object when we're done with it:
-const CFRelease = coreFoundation.func("void CFRelease(void *cf)");
+function loadWithKoffi() {
+  // Load CoreFoundation and IOKit using the koffi npm package (Node 20/22/24/26):
+  const koffi = require("koffi");
+  const coreFoundation = koffi.load(CORE_FOUNDATION_PATH);
+  const iokit = koffi.load(IOKIT_PATH);
 
-// IOKit (talking to HID sensors):
+  return {
+    // CoreFoundation (working with Apple arrays and objects):
+    CFArrayGetCount: coreFoundation.func("long CFArrayGetCount(void *theArray)"),
+    CFArrayGetValueAtIndex: coreFoundation.func("void *CFArrayGetValueAtIndex(void *theArray, long idx)"),
+    CFRelease: coreFoundation.func("void CFRelease(void *cf)"),
 
-// Open a connection to macOS's HID sensor system:
-const IOHIDEventSystemClientCreate = iokit.func("void *IOHIDEventSystemClientCreate(void *allocator)");
+    // IOKit (talking to HID sensors):
+    IOHIDEventSystemClientCreate: iokit.func("void *IOHIDEventSystemClientCreate(void *allocator)"),
+    IOHIDEventSystemClientCopyServices: iokit.func("void *IOHIDEventSystemClientCopyServices(void *client)"),
+    IOHIDServiceClientCopyEvent: iokit.func(
+      "void *IOHIDServiceClientCopyEvent(void *service, int64_t type, int32_t options, int64_t flags)"
+    ),
+    IOHIDEventGetFloatValue: iokit.func("double IOHIDEventGetFloatValue(void *event, int32_t field)"),
+  };
+}
 
-// Get an Apple array of every HID device on the Mac:
-const IOHIDEventSystemClientCopyServices = iokit.func("void *IOHIDEventSystemClientCopyServices(void *client)");
 
-// Ask a device for its latest event (takes: service, event_type, options, flags):
-const IOHIDServiceClientCopyEvent = iokit.func(
-  "void *IOHIDServiceClientCopyEvent(void *service, int64_t type, int32_t options, int64_t flags)"
-);
+function loadWithBuiltinFfi() {
+  // Load CoreFoundation and IOKit using Node.js 26.9+'s built-in node:ffi (no npm install):
+  const { dlopen } = require("node:ffi");
 
-// Read one decimal value (lux, X, Y, Z, or raw channel) from an event:
-const IOHIDEventGetFloatValue = iokit.func("double IOHIDEventGetFloatValue(void *event, int32_t field)");
+  const coreFoundation = dlopen(CORE_FOUNDATION_PATH, {
+    // CoreFoundation (working with Apple arrays and objects):
+    CFArrayGetCount: { arguments: ["pointer"], return: "int64" },
+    CFArrayGetValueAtIndex: { arguments: ["pointer", "int64"], return: "pointer" },
+    CFRelease: { arguments: ["pointer"], return: "void" },
+  });
+
+  const iokit = dlopen(IOKIT_PATH, {
+    // IOKit (talking to HID sensors):
+    IOHIDEventSystemClientCreate: { arguments: ["pointer"], return: "pointer" },
+    IOHIDEventSystemClientCopyServices: { arguments: ["pointer"], return: "pointer" },
+    IOHIDServiceClientCopyEvent: { arguments: ["pointer", "int64", "int32", "int64"], return: "pointer" },
+    IOHIDEventGetFloatValue: { arguments: ["pointer", "int32"], return: "double" },
+  });
+
+  return {
+    ...coreFoundation.functions,
+    ...iokit.functions,
+  };
+}
 
 
 function findLightSensor() {

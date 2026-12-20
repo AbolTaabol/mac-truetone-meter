@@ -13,14 +13,14 @@ Both versions read the ambient light sensor directly and never touch the camera.
 ## Folder layout
 
 - [`python/truetone_meter.py`](python/truetone_meter.py) — zero-dependency Python 3 version (uses built-in `ctypes`)
-- [`node/truetone_meter.js`](node/truetone_meter.js) — Node.js version (uses [`koffi`](https://koffi.dev/) to call the same macOS frameworks)
+- [`node/truetone_meter.js`](node/truetone_meter.js) — Node.js version (uses [`koffi`](https://koffi.dev/) by default, with a `USE_BUILTIN_FFI` setting at the top for Node 26.9+'s built-in `node:ffi`)
 
 ## Requirements
 
 - A MacBook with True Tone (MacBook Pro 2018+ or MacBook Air 2019+) with the lid open
 - macOS
 - **Python version:** Python 3 (no packages needed)
-- **Node.js version:** Node.js + `npm install` (installs `koffi`, prebuilt binary, no compiling)
+- **Node.js version:** Node.js + `npm install` (installs `koffi`, prebuilt binary, no compiling). On Node.js 26.9+, you can set `USE_BUILTIN_FFI = true` at the top of `node/truetone_meter.js` to run with zero dependencies.
 
 ## Usage
 
