@@ -36,7 +36,7 @@ python3 python/truetone_meter.py
 node node/truetone_meter.js
 ```
 
-On Node 26, Node prints a harmless `ExperimentalWarning` about FFI to `stderr` — it won't end up in `> readings.csv`, and `node --no-warnings node/truetone_meter.js` hides it.
+On Node 26, Node prints a harmless `ExperimentalWarning` about FFI to `stderr` — it won't end up in `> meter-readings.csv`, and `node --no-warnings node/truetone_meter.js` hides it.
 
 *(On Node 20/22/24, set `USE_BUILTIN_FFI = false` at the top of `node/truetone_meter.js`, then run `cd node && npm install && node truetone_meter.js`.)*
 
@@ -47,19 +47,19 @@ lux, X, Y, Z, x, y, cct_K, raw0, raw1, raw2, raw3
 21.0, 23.68, 21.23, 6.77, 0.4581, 0.4109, 2724, 58, 44, 15, 117
 ```
 
-Because both print plain CSV with a header row, you can log straight to a file:
+Because both print plain CSV with a header row, you can log straight to a file (`>` overwrites, `>>` appends):
 
 ```bash
-python3 python/truetone_meter.py > readings.csv
+python3 python/truetone_meter.py > meter-readings.csv
+node node/truetone_meter.js >> meter-readings.csv
 ```
 
 Or view the live readings and save them at the same time:
 
 ```bash
-python3 python/truetone_meter.py | tee readings.csv
+python3 python/truetone_meter.py | tee meter-readings.csv
+node node/truetone_meter.js | tee meter-readings.csv
 ```
-
-(The same `> readings.csv` and `| tee readings.csv` commands work with `node node/truetone_meter.js`.)
 
 Press `Ctrl+C` to stop.
 

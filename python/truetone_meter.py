@@ -11,8 +11,9 @@ and Python 3.
 
 Usage:
   python3 python/truetone_meter.py
-  python3 python/truetone_meter.py > readings.csv
-  python3 python/truetone_meter.py | tee readings.csv
+  python3 python/truetone_meter.py > meter-readings.csv
+  python3 python/truetone_meter.py >> meter-readings.csv
+  python3 python/truetone_meter.py | tee meter-readings.csv
 """
 
 import ctypes

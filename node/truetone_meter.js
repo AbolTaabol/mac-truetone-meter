@@ -13,8 +13,9 @@
  *
  * Usage:
  *   node node/truetone_meter.js
- *   node node/truetone_meter.js > readings.csv
- *   node node/truetone_meter.js | tee readings.csv
+ *   node node/truetone_meter.js > meter-readings.csv
+ *   node node/truetone_meter.js >> meter-readings.csv
+ *   node node/truetone_meter.js | tee meter-readings.csv
  */
 
 // Pause between readings, in milliseconds:
