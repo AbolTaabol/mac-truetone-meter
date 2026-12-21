@@ -27,8 +27,7 @@ ALS_EVENT_TYPE = 12
 
 
 def main():
-    # Find the light sensor. We keep 'client' and 'services' until exit because
-    # 'light_sensor' is a reference that lives inside the 'services' list:
+    # Find the light sensor (keep client & services until exit so the sensor handle stays valid):
     client, services, light_sensor = find_light_sensor()
     if not light_sensor:
         print("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).", file=sys.stderr)
@@ -57,8 +56,7 @@ def print_reading(light_sensor):
 
     lux, X, Y, Z, raw0, raw1, raw2, raw3 = reading
 
-    # Normalize X and Y by (X + Y + Z) to get brightness-independent color
-    # coordinates (x, y), then estimate color temperature in Kelvin:
+    # Convert X, Y, Z to color coordinates (x, y) and color temperature (Kelvin):
     total = X + Y + Z
     if total > 0:
         x = X / total
@@ -84,13 +82,13 @@ def calculate_cct(x, y):
     """Calculate correlated color temperature (Kelvin) using McCamy's formula.
     Note: CCT is only meaningful for near-white light, not saturated colors.
     """
-    # Avoid dividing by zero when y reaches 0.1858 (the lower limit of McCamy's formula):
+    # Guard against dividing by zero (McCamy's formula breaks at y <= 0.1858):
     if y <= 0.1858:
         return 0.0
     n = (x - 0.3320) / (0.1858 - y)
     cct = (449.0 * n**3) + (3525.0 * n**2) + (6823.3 * n) + 5520.33
 
-    # Return 0 if the result falls outside a realistic white-light range (1,000-25,000 K):
+    # Ignore results outside realistic white light (1,000-25,000 K):
     if cct < 1000 or cct > 25000:
         return 0.0
     return cct
@@ -98,15 +96,11 @@ def calculate_cct(x, y):
 
 # --- macOS IOKit sensor plumbing ---
 
-# Load the macOS system frameworks needed to talk to HID (Human Interface Device)
-# sensors — macOS's system for keyboards, trackpads, and built-in sensors:
+# Load macOS frameworks for HID (keyboards, trackpads, and built-in sensors):
 iokit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
 core_foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 
-# macOS's sensor drivers are written in C, and compiled libraries don't tell Python
-# what types each function expects or returns. Without declaring argtypes and restype
-# here, ctypes assumes 32-bit ints, which breaks 64-bit macOS object handles (c_void_p)
-# and decimal values (c_double). None means the function returns nothing.
+# Tell ctypes each C function's input and output types (otherwise it assumes ints):
 
 # CoreFoundation (working with Apple arrays and objects):
 
@@ -154,15 +148,14 @@ def find_light_sensor():
         core_foundation.CFRelease(client)
         return None, None, None
 
-    # Ask each device for an ambient light event (the two 0s are unused options and flags);
-    # the first device that replies is our True Tone light sensor:
+    # Find the first HID device that answers an ambient light event (the two 0s are unused flags):
     count = core_foundation.CFArrayGetCount(services)
     for i in range(count):
         service = core_foundation.CFArrayGetValueAtIndex(services, i)
         event = iokit.IOHIDServiceClientCopyEvent(service, ALS_EVENT_TYPE, 0, 0)
         if event:
             core_foundation.CFRelease(event)
-            # Return client and services too so they stay alive until close_light_sensor() frees them:
+            # Return client and services too so close_light_sensor() can free them on exit:
             return client, services, service
 
     close_light_sensor(client, services)
@@ -171,7 +164,7 @@ def find_light_sensor():
 
 def read_sensor(light_sensor):
     """Grab the latest light event and return (lux, X, Y, Z, raw0, raw1, raw2, raw3)."""
-    # Ask the sensor for its latest event (the two 0s are unused options and flags):
+    # Ask the sensor for its latest event (the two 0s are unused flags):
     event = iokit.IOHIDServiceClientCopyEvent(light_sensor, ALS_EVENT_TYPE, 0, 0)
     if not event:
         return None
@@ -187,7 +180,7 @@ def read_sensor(light_sensor):
     Y = read_field(event, 8)
     Z = read_field(event, 9)
 
-    # IOHIDServiceClientCopyEvent creates a new event in memory each time, so free it right away:
+    # Free the event so we don't leak memory:
     core_foundation.CFRelease(event)
 
     return lux, X, Y, Z, raw0, raw1, raw2, raw3
@@ -202,9 +195,8 @@ def close_light_sensor(client, services):
 
 
 def read_field(event, field_index):
-    """Read one decimal field from an ambient light sensor event."""
-    # IOKit combines the event ID (upper 16 bits) and field number (lower 16 bits)
-    # into a single ID — e.g., event 12 and field 7 become (12 << 16) | 7:
+    """Read one value from an ambient light sensor event."""
+    # IOKit packs event type and field number into one 32-bit ID:
     field_id = (ALS_EVENT_TYPE << 16) | field_index
     return iokit.IOHIDEventGetFloatValue(event, field_id)
 

@@ -20,9 +20,8 @@
 // Pause between readings, in milliseconds:
 const READ_INTERVAL_MS = 500;
 
-// FFI (Foreign Function Interface) lets Node.js call macOS's C sensor drivers directly.
-// Set to true for Node.js 26.9+ (default: built-in node:ffi, no npm install needed),
-// or false for older Node.js (uses the koffi package after `npm install` in `node/`):
+// true  = Node 26.9+ built-in node:ffi (no npm install)
+// false = older Node using the koffi package (run `npm install` in `node/`)
 const USE_BUILTIN_FFI = true;
 
 // Apple's internal event ID for the ambient light sensor (ALS) in macOS IOKit:
@@ -30,8 +29,7 @@ const ALS_EVENT_TYPE = 12;
 
 
 function main() {
-  // Find the light sensor. We keep 'client' and 'services' until exit because
-  // 'lightSensor' is a reference that lives inside the 'services' list:
+  // Find the light sensor (keep client & services until exit so the sensor handle stays valid):
   const { client, services, lightSensor } = findLightSensor();
   if (!lightSensor) {
     console.error("Light sensor not found. Make sure the MacBook lid is open (needs True Tone).");
@@ -63,8 +61,7 @@ function printReading(lightSensor) {
 
   const { lux, X, Y, Z, raw0, raw1, raw2, raw3 } = reading;
 
-  // Normalize X and Y by (X + Y + Z) to get brightness-independent color
-  // coordinates (x, y), then estimate color temperature in Kelvin:
+  // Convert X, Y, Z to color coordinates (x, y) and color temperature (Kelvin):
   const total = X + Y + Z;
   let x = 0.0;
   let y = 0.0;
@@ -90,14 +87,14 @@ function calculateCct(x, y) {
   // Calculate correlated color temperature (Kelvin) using McCamy's formula.
   // Note: CCT is only meaningful for near-white light, not saturated colors.
 
-  // Avoid dividing by zero when y reaches 0.1858 (the lower limit of McCamy's formula):
+  // Guard against dividing by zero (McCamy's formula breaks at y <= 0.1858):
   if (y <= 0.1858) {
     return 0.0;
   }
   const n = (x - 0.3320) / (0.1858 - y);
   const cct = (449.0 * n ** 3) + (3525.0 * n ** 2) + (6823.3 * n) + 5520.33;
 
-  // Return 0 if the result falls outside a realistic white-light range (1,000-25,000 K):
+  // Ignore results outside realistic white light (1,000-25,000 K):
   if (cct < 1000 || cct > 25000) {
     return 0.0;
   }
@@ -107,14 +104,11 @@ function calculateCct(x, y) {
 
 // --- macOS IOKit sensor plumbing ---
 
-// Paths to the macOS system frameworks needed to talk to HID (Human Interface Device)
-// sensors — macOS's system for keyboards, trackpads, and built-in sensors:
+// macOS frameworks for HID (keyboards, trackpads, and built-in sensors):
 const CORE_FOUNDATION_PATH = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 const IOKIT_PATH = "/System/Library/Frameworks/IOKit.framework/IOKit";
 
-// macOS's sensor drivers are written in C, and compiled libraries don't tell Node.js
-// what types each function expects or returns. Declaring each C signature lets Node.js
-// pass 64-bit macOS object handles (pointers) and decimals (doubles) correctly.
+// Load the macOS C functions with their input and output types:
 const {
   CFArrayGetCount,
   CFArrayGetValueAtIndex,
@@ -207,15 +201,14 @@ function findLightSensor() {
     return { client: null, services: null, lightSensor: null };
   }
 
-  // Ask each device for an ambient light event (the two 0s are unused options and flags);
-  // the first device that replies is our True Tone light sensor:
+  // Find the first HID device that answers an ambient light event (the two 0s are unused flags):
   const count = CFArrayGetCount(services);
   for (let i = 0; i < count; i++) {
     const service = CFArrayGetValueAtIndex(services, i);
     const event = IOHIDServiceClientCopyEvent(service, ALS_EVENT_TYPE, 0, 0);
     if (event) {
       CFRelease(event);
-      // Return client and services too so they stay alive until closeLightSensor() frees them:
+      // Return client and services too so closeLightSensor() can free them on exit:
       return { client, services, lightSensor: service };
     }
   }
@@ -226,7 +219,7 @@ function findLightSensor() {
 
 
 function readSensor(lightSensor) {
-  // Ask the sensor for its latest event (the two 0s are unused options and flags):
+  // Ask the sensor for its latest event (the two 0s are unused flags):
   const event = IOHIDServiceClientCopyEvent(lightSensor, ALS_EVENT_TYPE, 0, 0);
   if (!event) {
     return null;
@@ -243,7 +236,7 @@ function readSensor(lightSensor) {
   const Y = readField(event, 8);
   const Z = readField(event, 9);
 
-  // IOHIDServiceClientCopyEvent creates a new event in memory each time, so free it right away:
+  // Free the event so we don't leak memory:
   CFRelease(event);
 
   return { lux, X, Y, Z, raw0, raw1, raw2, raw3 };
@@ -262,9 +255,7 @@ function closeLightSensor(client, services) {
 
 
 function readField(event, fieldIndex) {
-  // Read one decimal field from an ambient light sensor event.
-  // IOKit combines the event ID (upper 16 bits) and field number (lower 16 bits)
-  // into a single ID — e.g., event 12 and field 7 become (12 << 16) | 7:
+  // IOKit packs event type and field number into one 32-bit ID:
   const fieldId = (ALS_EVENT_TYPE << 16) | fieldIndex;
   return IOHIDEventGetFloatValue(event, fieldId);
 }
